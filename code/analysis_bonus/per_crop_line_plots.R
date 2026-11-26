@@ -50,32 +50,19 @@ bin_col <- function(
 
 #################### save plots fn ######################################
 
-save_plot <- function(p, name = NULL, ...){
+save_plot <- function(p, path, name = NULL, ...){
   if(!is.character(name)){
     name <- deparse(substitute(p))
   }
   
   ggsave(
     plot = p,
-    filename = here::here("code", "analysis_bonus", "results", paste0(name, ".png")),
+    filename = file.path(path, paste0(name, ".png")),
     ...
   )
 }
 
-#################### get data ###########################################
-
-crop_countries <- tibble(
-  crop = c("mai", "ri1", "ri2", "soy", "swh", "wwh"),
-  ctr = list(
-    "mai" = c("USA", "ARG", "ETH", "NGA", "UKR"),
-    "ri1" = c("CHN", "BGD", "IDN", "THA", "NGA"),
-    "ri2" = c("CHN", "VNM", "THA", "IDN", "NGA"),
-    "soy" = c("ARG", "BRA", "USA", "IND", "NGA"),
-    "swh" = c("CAN", "UKR", "CHN", "KAZ", "PER"),
-    "wwh" = c("CAN", "PAK", "CHN", "FRA", "UKR")
-  )
-) |> 
-  unnest(ctr)
+#################### get_data fn ###########################################
 
 weighted_avg <- function(x, weigh_by){
   sum(weigh_by * x, na.rm = TRUE) / sum(weigh_by, na.rm = TRUE)
@@ -91,12 +78,18 @@ get_line_plot_dat <- function(cr, crop_countries){
     )
   
   dat_long <- dat |> 
-    distinct(lat, lon, year, ctr, total_area, divtrend_obs, SPI_min, SPI_max, FHD_p95, FCD_p05) |> 
+    distinct(
+      lat, lon, year, ctr, total_area, divtrend_obs, prod_cat,
+      SPI_min, SPI_max, FHD_p95, FCD_p05
+    ) |> 
     mutate(model = "benchmark") |> 
     rename("divtrend" = divtrend_obs) |> 
     bind_rows(
       dat |> 
-        distinct(lat, lon, year, ctr, total_area, model, divtrend_sim, SPI_min, SPI_max, FHD_p95, FCD_p05) |> 
+        distinct(
+          lat, lon, year, ctr, total_area, model, divtrend_sim, prod_cat,
+          SPI_min, SPI_max, FHD_p95, FCD_p05
+        ) |> 
         rename("divtrend" = divtrend_sim)
     ) |> 
     pivot_longer(c(SPI_min, SPI_max, FHD_p95, FCD_p05), names_to = "indicator") |> 
@@ -140,20 +133,26 @@ get_line_plot_dat <- function(cr, crop_countries){
     left_join(bins, by = c("lat", "lon", "year", "indicator")) |> 
     summarize(
       loss_freq = weighted_avg(divtrend <= q10, weigh_by = total_area),
-      .by = c(ctr, model, indicator, bin_midpoint)
+      .by = c(ctr, prod_cat, model, indicator, bin_midpoint)
     )
   
   return(out)
 }
 
-################### line plots #####################################
+################### line plot fn #####################################
 
-process_crop <- function(crop, crop_countries){
-  plot_dat <- get_line_plot_dat(crop, crop_countries)
+make_line_plot <- function(plot_dat, crop, prod_cat, models){
+  theme_set(
+    theme_minimal()+ 
+      theme(
+        legend.position = "bottom",
+        plot.title = element_text(hjust = 0.5, face = "bold"),
+        legend.box = "vertical",
+        legend.box.just = "left"
+      )
+  )
   
-  models <- setdiff(unique(plot_dat$model), c("benchmark", "ensemble"))
-  
-  loss_freq_by_country <- plot_dat |> 
+  plot_dat |> 
     ggplot(aes(
       x = bin_midpoint,
       y = loss_freq,
@@ -185,20 +184,93 @@ process_crop <- function(crop, crop_countries){
       x = "Indicator (binned)",
       y = "Loss frequency",
       color = "Model",
-      title = paste0(crop, ": Loss frequency line plots by country")
+      title = paste0(crop, ", ", prod_cat, ": Loss frequency line plots by country")
     ) +
     facet_grid(rows = vars(ctr), cols = vars(indicator), scales = "free_x")+
     scale_y_continuous(labels = scales::label_percent(scale = 100))
-  
-  save_plot(
-    loss_freq_by_country,
-    name = paste0("line_plots_", crop),
-    height = 10,
-    width = 8,
-    dpi = 300,
-    unit = "in"
-  )
 }
+
+process_crop <- function(crop, crop_countries){
+  plot_dat <- get_line_plot_dat(crop, crop_countries)
+  
+  models <- setdiff(unique(plot_dat$model), c("benchmark", "ensemble"))
+  
+  for (pc in unique(plot_dat$prod_cat)){
+    plot_dat_pc <- plot_dat |> 
+      filter(prod_cat == pc)
+    
+    plot_ctrs <- sort(unique(plot_dat_pc$ctr))
+    
+    if (length(plot_ctrs) > 6){
+      split <- ceiling(0.5 * length(plot_ctrs))
+      
+      plot_dat_pc |> 
+        filter(ctr %in% plot_ctrs[1:split]) |> 
+        make_line_plot(crop = crop, prod_cat = pc, models = models) |> 
+        save_plot(
+          name = paste("line_plots", crop, pc, "1", sep = "_"),
+          path = here::here(
+            "code", "analysis_bonus", "results", "per_crop_line_plots", crop
+          ),
+          height = 10, width = 8, dpi = 300, unit = "in"
+        )
+      
+      plot_dat_pc |> 
+        filter(!(ctr %in% plot_ctrs[1:split])) |> 
+        make_line_plot(crop = crop, prod_cat = pc, models = models) |> 
+        save_plot(
+          name = paste("line_plots", crop, pc, "2", sep = "_"),
+          path = here::here(
+            "code", "analysis_bonus", "results", "per_crop_line_plots", crop
+          ),
+          height = 10, width = 8, dpi = 300, unit = "in"
+        )
+    } else {
+      plot_dat_pc |> 
+        make_line_plot(crop = crop, prod_cat = pc, models = models) |> 
+        save_plot(
+          name = paste("line_plots", crop, pc, sep = "_"),
+          path = here::here(
+            "code", "analysis_bonus", "results", "per_crop_line_plots", crop
+          ),
+          height = 10, width = 8, dpi = 300, unit = "in"
+        )
+    }
+  }
+}
+
+########### make plots #########################################
+
+large_prod <- tibble(
+  crop = c("mai", "ri1", "ri2", "soy", "swh", "wwh"),
+  ctr = list(
+    "mai" = c("USA", "CHN", "BRA", "ARG", "IND", "UKR", "MEX", "IDN", "FRA", "ZAF", "CAN"),
+    "ri1" = c("CHN", "BGD", "IDN", "THA", "IND", "VNM", "MMR", "PHL", "PAK", "BRA", "KHM"),
+    "ri2" = c("CHN", "BGD", "IDN", "THA", "IND", "VNM", "MMR", "PHL", "PAK", "BRA", "KHM"),
+    "soy" = c("ARG", "BRA", "USA", "IND", "CHN", "PRY", "CAN", "UKR", "BOL", "ZAF", "URY"),
+    "swh" = c("CAN", "IND", "USA", "PAK", "CHN", "FRA", "UKR", "GER", "AUS", "TUR", "KAZ"),
+    "wwh" = c("CAN", "IND", "USA", "PAK", "CHN", "FRA", "UKR", "GER", "AUS", "TUR", "KAZ")
+  )
+) |> 
+  unnest(ctr) |> 
+  mutate(prod_cat = "large-prod") |> 
+  arrange(crop, ctr)
+
+small_prod <- tibble(
+  crop = c("mai", "ri1", "ri2", "soy", "swh", "wwh"),
+  ctr = list(
+    "mai" = c("KEN", "ETH", "MWI", "ZAF", "ZWE", "ZMB", "MOZ", "LSO", "SWZ"),
+    "ri1" = c("NGA", "MLI", "MDG", "TZA"),
+    "ri2" = c("NGA", "MLI", "MDG", "TZA"),
+    "soy" = c("ZAF", "MWI", "NGA", "ZMB"),
+    "swh" = c("ETH", "ZAF", "SDN", "KEN"),
+    "wwh" = c("ETH", "ZAF", "SDN", "KEN")
+  )
+) |> 
+  unnest(ctr) |> 
+  mutate(prod_cat = "small-prod") |> arrange(crop, ctr)
+
+crop_countries <- bind_rows(large_prod, small_prod)
 
 plan(multisession, workers = 10)
 
