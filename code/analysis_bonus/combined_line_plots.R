@@ -157,7 +157,7 @@ crop_countries <- bind_rows(large_prod, small_prod)
 
 ################### summary (4-crop) plot ####################################
 
-top3_producers <- tibble(
+top4_producers <- tibble(
   crop = c("mai", "ri1", "soy", "wwh"),
   ctr = list(
     "mai" = c("USA", "CHN", "BRA", "ARG"),
@@ -179,15 +179,15 @@ summary_crops <- c("mai", "ri1", "soy", "wwh")
 plan(multisession, workers = 10)
 
 summary_dat_list <- future_map(summary_crops, function(cr) {
-  top3 <- top3_producers |> filter(crop == cr) |> pull(ctr)
+  top4 <- top4_producers |> filter(crop == cr) |> pull(ctr)
   
   get_line_plot_dat(cr, crop_countries) |>
     filter(
-      ctr       %in% top3,
+      ctr       %in% top4,
       indicator %in% c("SPI_min", "FHD"),
       prod_cat  == "large-prod"
     ) |>
-    mutate(ctr = factor(ctr, levels = top3))
+    mutate(ctr = factor(ctr, levels = top4))
 })
 
 plan(sequential)
@@ -225,7 +225,8 @@ make_crop_panel <- function(plot_dat, crop_label) {
     scale_color_manual(values = global_colors) +
     facet_grid(rows = vars(ctr), cols = vars(indicator), scales = "free_x") +
     labs(x = NULL, y = NULL, color = "Model", title = crop_label) +
-    scale_y_continuous(labels = scales::label_percent(scale = 100)) +
+    scale_y_continuous(labels = scales::label_percent(scale = 100), limits = c(0,0.8)) +
+    # scale_y_sqrt(labels = scales::label_percent(scale = 100), limits = c(0,0.8)) +
     theme(
       legend.position = "none",
       plot.title = element_text(size = 10, hjust = 0.5, face = "bold")
@@ -293,6 +294,7 @@ summary_p <- plot_grid(
 ggsave(
   plot     = summary_p,
   filename = here::here("code", "analysis_bonus", "results", "combined_line_plots_per_country.png"),
+  # filename = here::here("code", "analysis_bonus", "results", "combined_line_plots_per_country_sqrt.png"),
   height   = 14, width = 14, dpi = 300, unit = "in",
   bg       = "white"   # prevents transparent areas rendering as black
 )
@@ -461,7 +463,8 @@ make_subregion_panel <- function(plot_dat, crop_label) {
     scale_color_manual(values = global_colors) +
     facet_grid(rows = vars(subregion), cols = vars(indicator), scales = "free_x") +
     labs(x = NULL, y = NULL, color = "Model", title = crop_label) +
-    scale_y_continuous(labels = scales::label_percent(scale = 100)) +
+    scale_y_continuous(labels = scales::label_percent(scale = 100), limits = c(0,0.8)) +
+    # scale_y_sqrt(labels = scales::label_percent(scale = 100), limits = c(0,0.8)) +
     theme(
       legend.position = "none",
       plot.title = element_text(size = 10, hjust = 0.5, face = "bold")
@@ -514,6 +517,7 @@ summary_p <- plot_grid(
 ggsave(
   plot     = summary_p,
   filename = here::here("code", "analysis_bonus", "results", "combined_line_plots_per_subregion.png"),
+  # filename = here::here("code", "analysis_bonus", "results", "combined_line_plots_per_subregion_sqrt.png"),
   height   = 14, width = 14, dpi = 300, unit = "in",
   bg       = "white"
 )
